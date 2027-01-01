@@ -197,11 +197,11 @@ def display_monitor_graph(stdscr):
         [0] * history_length, maxlen=history_length
     )
 
-    # Determine terminal size
-    max_y, max_x = stdscr.getmaxyx()
-    graph_width = min(max_x - 14, 100)  # Max width or 100 chars
-
     while True:
+        # Recalculate every refresh so graphs follow terminal resizes
+        _, max_x = stdscr.getmaxyx()
+        graph_width = min(max_x - 14, 100)  # Max width or 100 chars
+
         # Get system information
         cpu_info = monitor.get_cpu_info()
         gpu_info = monitor.get_gpu_info()
@@ -253,7 +253,8 @@ def display_monitor_graph(stdscr):
 
         # Display title and time
         now = datetime.now().strftime("%H:%M:%S")
-        stdscr.addstr(
+        safe_addstr(
+            stdscr,
             0,
             0,
             f"Linux Hardware Monitor (Graph Mode) - {now} (Press 'q' to quit)",
@@ -261,7 +262,8 @@ def display_monitor_graph(stdscr):
         )
 
         # Display system info
-        stdscr.addstr(
+        safe_addstr(
+            stdscr,
             1,
             0,
             f"CPU: {cpu_info['name']} | "
