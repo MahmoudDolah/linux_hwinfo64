@@ -13,7 +13,7 @@ This is a Python-based system monitoring tool for Linux that provides real-time 
 uv run main.py                   # Standard monitoring mode
 uv run main.py --graph           # Graph mode with historical data
 uv run main.py --record          # Record metrics to CSV
-uv run main.py --output file.csv # Custom CSV output file
+uv run main.py --record --output file.csv # Record to a custom CSV file (--output needs --record)
 uv run main.py --neofetch        # Display system info in neofetch-like format
 ```
 
@@ -54,6 +54,8 @@ The application has a sophisticated GPU detection system:
   - Only falls back to `rocm-smi` for VRAM when sysfs doesn't provide it
   - Never read the generic `/sys/class/hwmon` for GPU values; the first entry there can be the CPU or an NVMe drive
 
+Only one GPU is reported: NVIDIA wins if both vendors are present, otherwise the first card found. `nvidia-smi` prints one line per GPU, so parse only the first.
+
 ### Key Design Patterns
 
 - **Graceful degradation**: Missing GPU tools don't crash the application
@@ -79,7 +81,7 @@ The application has a sophisticated GPU detection system:
 ## Common Development Patterns
 
 When extending hardware support:
-1. Add detection logic to `SystemMonitor._detect_gpu_type()`
+1. Add detection logic to `SystemMonitor._perform_gpu_detection()` (`_detect_gpu_type()` is its cached wrapper)
 2. Implement vendor-specific info gathering method
 3. Update display functions in linux_hwinfo64/main.py to handle new metrics
 4. Add appropriate error handling and logging

@@ -8,9 +8,9 @@ A comprehensive Python-based system monitoring tool for Linux that provides real
 - **CPU Information**: Model name, core count, frequency, per-core usage, and temperature
 - **GPU Support**: NVIDIA and AMD GPU detection with utilization, memory, temperature, and power draw
 - **Memory Monitoring**: System RAM usage with detailed statistics
-- **Disk I/O**: Real-time disk usage, I/O statistics, and filesystem information
+- **Disk I/O**: Filesystem usage, plus total data read/written and operation counts since boot
 - **Network**: Upload/download bandwidth, total and per interface (physical interfaces only, so docker/bridge/VPN traffic isn't double counted)
-- **Historical Data**: 2-minute rolling history for all metrics
+- **Historical Data**: Rolling history of about 2 minutes in graph mode for CPU, memory, GPU, disk usage and network
 
 ### Display Modes
 - **Standard Mode**: Detailed text-based display with color-coded usage bars
@@ -23,9 +23,8 @@ A comprehensive Python-based system monitoring tool for Linux that provides real
 - **AMD**: Multi-layer detection system:
   - Vendor ID checking via `/sys/class/drm/card*/device/vendor`
   - lspci fallback detection
-  - Reads VRAM usage, temperature, power, fan speed and core clock straight from the amdgpu driver's sysfs files, no extra tools needed
+  - Reads utilization, VRAM usage, temperature, power, fan speed and core clock straight from the amdgpu driver's sysfs files, no extra tools needed
   - ROCm (`rocm-smi`) as a fallback for VRAM usage
-  - Sysfs fallback for basic utilization
 
 ## Installation
 
@@ -84,8 +83,22 @@ Press `q` to quit the monitor, or `Ctrl+C` to stop recording.
 - `--output` or `-o`: Specify output CSV filename used with `--record` (default: `hw_metrics.csv` in the current directory)
 - `--help` or `-h`: Show all options and the log file location
 
+### CSV Columns
+`--record` writes about one row per second. GPU, disk and network columns are only included when that data is available when recording starts:
+
+| Column | Meaning |
+| --- | --- |
+| `timestamp` | Local time of the sample |
+| `cpu_usage` | Average CPU usage (%) |
+| `mem_usage`, `mem_used_gb`, `mem_total_gb` | RAM usage (%), used and total (GB) |
+| `gpu_util`, `gpu_mem_util`, `gpu_temp` | GPU utilization (%), memory utilization (%), temperature (°C). 0 if the GPU doesn't report a value |
+| `disk_read_mb`, `disk_write_mb` | Total data read/written since boot (MB) |
+| `disk_read_ops`, `disk_write_ops` | Total read/write operations since boot |
+| `primary_disk_usage_pct` | Space used on the first listed filesystem (%) |
+| `net_upload_mbps`, `net_download_mbps` | Network bandwidth in megabytes per second (MB/s), not megabits |
+
 ### Graph Mode Features
-Real-time line graphs showing 2-minute historical data:
+Real-time line graphs showing about 2 minutes of historical data:
 - CPU usage trends
 - Memory usage patterns
 - GPU utilization history (if available)
@@ -97,11 +110,13 @@ Real-time line graphs showing 2-minute historical data:
 
 ![Screenshot of the tool running in the terminal](https://raw.githubusercontent.com/MahmoudDolah/linux_hwinfo64/main/assets/linux_hw_monitor_screenshot.png)
 
+![Screenshot of the neofetch-style output](https://raw.githubusercontent.com/MahmoudDolah/linux_hwinfo64/main/assets/neofetch-view.png)
+
 ## Technical Implementation
 
 ### Architecture
 - **SystemMonitor Class**: Core hardware detection and metrics collection
-- **Caching System**: 60-second GPU detection cache to minimize system calls
+- **Caching System**: GPU type is detected once at startup, and the AMD utilization file lookup is cached for 60 seconds
 - **Graceful Degradation**: Missing GPU tools don't crash the application
 - **Multi-source Data**: Combines multiple system interfaces for comprehensive metrics
 
@@ -113,8 +128,8 @@ Real-time line graphs showing 2-minute historical data:
    - Metrics: amdgpu sysfs files (`mem_info_vram_*`, `gpu_busy_percent`, the card's `hwmon` sensors), rocm-smi fallback for VRAM
 
 ### Performance Features
-- **Efficient Polling**: 1-second refresh rate with minimal system impact
-- **Terminal Safety**: Automatic bounds checking and resize handling
+- **Efficient Polling**: Refreshes roughly once per second (1-second wait plus the time to collect metrics)
+- **Terminal Safety**: Automatic bounds checking, and the layout follows terminal resizes
 - **Memory Efficient**: Rolling deque for historical data storage
 
 ## Development
@@ -139,14 +154,18 @@ uv run ruff format .    # Format code
 ### Releasing
 CI (`.github/workflows/python-package.yml`) lints, smoke-tests and build-checks every push and PR to `main`. Publishing to PyPI is handled by `.github/workflows/python-publish.yml`:
 
-1. Bump `version` in `pyproject.toml` and merge to `main`
-2. Create a GitHub Release with a tag matching that version (e.g. `v0.1.4`)
-3. The workflow builds the package, verifies it installs, and uploads it to PyPI via Trusted Publishing
+1. Bump `version` in `pyproject.toml`, run `uv lock`, and merge both changes to `main` through a PR
+2. Create a GitHub Release with a tag matching that version (e.g. `v0.3.0`)
+3. The workflow checks the tag matches the version, builds the package and verifies it installs
+4. Approve the `pypi` environment deployment when prompted, and the workflow uploads to PyPI via Trusted Publishing
 
 ### Logging
 The application logs GPU detection issues and errors to `~/.local/state/linux-hwinfo64/hw_monitor.log` (or `$XDG_STATE_HOME/linux-hwinfo64/` if set) for debugging. `--help` shows the exact path.
 
 ## Compatibility Notes
+
+### Multiple GPUs
+Only one GPU is shown. NVIDIA is preferred if both vendors are present, and with several cards from the same vendor the first one detected is used.
 
 ### AMD GPU Support
 AMD GPU metrics availability depends on your specific hardware and drivers:
@@ -154,10 +173,9 @@ AMD GPU metrics availability depends on your specific hardware and drivers:
 - **Memory Usage**: Read from `mem_info_vram_used`/`mem_info_vram_total`, falls back to ROCm tools if those aren't available
 - **Power, Fan, Clock**: Read from the card's hwmon sensors, availability varies by card and kernel version
 - **GPU Utilization**: May not be available on older cards/drivers
-- **Device Detection**: Automatically handles multiple GPU cards
 
 ### System Requirements
-- **Minimum Terminal**: 80x25 for standard mode, 100x35 for graph mode. Standard mode cuts off sections that don't fit and shows how many lines are hidden (around 50 rows shows everything on a 12-thread CPU). Graph mode skips graphs that don't fit, so all of them (including network) need roughly 60-70 rows depending on which GPU metrics are available
+- **Minimum Terminal**: 80x25 for standard mode, 100x35 for graph mode. Standard mode cuts off sections that don't fit and shows how many lines are hidden (around 50 rows shows everything on a 12-thread CPU). Graph mode skips graphs that don't fit, so all of them (including network) need about 50 rows without a GPU and 68 with both GPU graphs
 - **Permissions**: Some GPU metrics may require elevated permissions
 - **Dependencies**: Works with standard Linux utilities, enhanced with GPU tools
 

@@ -18,9 +18,9 @@ except ImportError:
 
 class SystemMonitor:
     def __init__(self):
-        # Cache for GPU detection to avoid repeated subprocess calls
+        # Cache for GPU detection to avoid repeated lookups. Maps each key to
+        # (time stored, value) so entries expire and renew independently
         self._gpu_detection_cache = {}
-        self._gpu_detection_cache_time = 0
         self._gpu_detection_cache_ttl = 60  # Cache for 60 seconds
 
         self.gpu_type = self._detect_gpu_type()
@@ -35,28 +35,25 @@ class SystemMonitor:
         self._net_interface_cache_time = 0
         self._net_interface_cache_ttl = 30  # Cache interface info for 30 seconds
 
+    def _cached_gpu_lookup(self, key, detect):
+        """Return the cached value for key, calling detect() if it's missing or expired"""
+        current_time = time.time()
+        cached = self._gpu_detection_cache.get(key)
+        if cached and current_time - cached[0] < self._gpu_detection_cache_ttl:
+            return cached[1]
+
+        value = detect()
+        self._gpu_detection_cache[key] = (current_time, value)
+        return value
+
     def _get_amd_gpu_path(self):
         """
         Find the AMD GPU device path using globbing with caching.
         Returns the device path as a string, or None if not found.
         """
-        current_time = time.time()
-
-        # Check if we have a valid cached result
-        if (
-            current_time - self._gpu_detection_cache_time
-            < self._gpu_detection_cache_ttl
-            and "amd_gpu_path" in self._gpu_detection_cache
-        ):
-            return self._gpu_detection_cache["amd_gpu_path"]
-
-        # Cache miss or expired - perform detection
-        amd_gpu_path = self._perform_amd_gpu_path_detection()
-
-        # Update cache
-        self._gpu_detection_cache["amd_gpu_path"] = amd_gpu_path
-
-        return amd_gpu_path
+        return self._cached_gpu_lookup(
+            "amd_gpu_path", self._perform_amd_gpu_path_detection
+        )
 
     def _perform_amd_gpu_path_detection(self):
         """Perform the actual AMD GPU path detection"""
@@ -76,24 +73,7 @@ class SystemMonitor:
 
     def _detect_gpu_type(self):
         """Detect GPU type (NVIDIA, AMD, or None) with caching"""
-        current_time = time.time()
-
-        # Check if we have a valid cached result
-        if (
-            current_time - self._gpu_detection_cache_time
-            < self._gpu_detection_cache_ttl
-            and "gpu_type" in self._gpu_detection_cache
-        ):
-            return self._gpu_detection_cache["gpu_type"]
-
-        # Cache miss or expired - perform detection
-        gpu_type = self._perform_gpu_detection()
-
-        # Update cache
-        self._gpu_detection_cache["gpu_type"] = gpu_type
-        self._gpu_detection_cache_time = current_time
-
-        return gpu_type
+        return self._cached_gpu_lookup("gpu_type", self._perform_gpu_detection)
 
     def _perform_gpu_detection(self):
         """Perform the actual GPU detection"""
@@ -189,8 +169,10 @@ class SystemMonitor:
                 .strip()
             )
 
+            # nvidia-smi prints one line per GPU; only the first is shown
+            first_gpu = nvidia_smi.splitlines()[0]
             name, temp, gpu_util, mem_util, mem_used, mem_total, power = (
-                nvidia_smi.split(",")
+                first_gpu.split(",")
             )
 
             gpu_info = {
@@ -352,23 +334,9 @@ class SystemMonitor:
         Find the first available GPU busy percentage file and return its path with caching.
         Returns the file path as a string, or None if not found.
         """
-        current_time = time.time()
-
-        # Check if we have a valid cached result
-        if (
-            current_time - self._gpu_detection_cache_time
-            < self._gpu_detection_cache_ttl
-            and "gpu_busy_path" in self._gpu_detection_cache
-        ):
-            return self._gpu_detection_cache["gpu_busy_path"]
-
-        # Cache miss or expired - perform detection
-        gpu_busy_path = self._perform_gpu_busy_path_detection()
-
-        # Update cache
-        self._gpu_detection_cache["gpu_busy_path"] = gpu_busy_path
-
-        return gpu_busy_path
+        return self._cached_gpu_lookup(
+            "gpu_busy_path", self._perform_gpu_busy_path_detection
+        )
 
     def _perform_gpu_busy_path_detection(self):
         """Perform the actual GPU busy path detection"""
