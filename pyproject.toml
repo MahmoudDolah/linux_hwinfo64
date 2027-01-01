@@ -1,7 +1,7 @@
 [project]
 name = "linux-hwinfo64"
 version = "0.3.0"
-description = "A lightweight, terminal-based system monitoring tool for Linux that provides real-time hardware metrics (CPU and GPU) in both text and graphical formats"
+description = "A lightweight, terminal-based system monitoring tool for Linux that provides real-time hardware metrics (CPU, GPU, memory, disk and network) in both text and graphical formats"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
